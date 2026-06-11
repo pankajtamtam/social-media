@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "orm.fullname" . }}-config
+  labels: {{- include "orm.labels" . | nindent 4 }}
+data:
+  NODE_ENV:                "{{ .Values.config.nodeEnv }}"
+  LOG_LEVEL:               "{{ .Values.config.logLevel }}"
+  MORGAN_FORMAT:           "{{ .Values.config.morganFormat }}"
+  PORT:                    "{{ .Values.backend.port }}"
+  JWT_ALGORITHM:           "{{ .Values.config.jwt.algorithm }}"
+  JWT_ACCESS_TTL:          "{{ .Values.config.jwt.accessTtl }}"
+  JWT_REFRESH_TTL:         "{{ .Values.config.jwt.refreshTtl }}"
+  JWT_ISSUER:              "{{ .Values.config.jwt.issuer }}"
+  JWT_AUDIENCE:            "{{ .Values.config.jwt.audience }}"
+  COOKIE_SECURE:           "{{ .Values.config.cookieSecure }}"
+  CORS_ORIGINS:            "{{ .Values.config.corsOrigins }}"
+  RATE_LIMIT_WINDOW_MS:    "{{ .Values.config.rateLimit.windowMs }}"
+  RATE_LIMIT_MAX:          "{{ .Values.config.rateLimit.max }}"
+  STORAGE_DRIVER:          "{{ .Values.config.storage.driver }}"
+  STORAGE_LOCAL_PATH:      "{{ .Values.config.storage.localPath }}"
+  UPLOAD_MAX_BYTES:        "{{ .Values.config.storage.maxBytes }}"
+  CONNECTOR_MODE:          "{{ .Values.config.connectors.mode }}"
+  INGEST_POLL_INTERVAL_MS: "{{ .Values.config.connectors.pollIntervalMs }}"

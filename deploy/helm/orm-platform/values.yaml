@@ -1,0 +1,107 @@
+# Default values for orm-platform.
+# Override per environment with -f values.production.yaml etc.
+
+image:
+  registry: ghcr.io/your-org
+  backend:  { repository: orm-backend,  tag: latest, pullPolicy: IfNotPresent }
+  frontend: { repository: orm-frontend, tag: latest, pullPolicy: IfNotPresent }
+  pullSecrets: []
+
+backend:
+  replicas: 3
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits:   { cpu: 500m, memory: 1Gi }
+  port: 4000
+
+worker:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits:   { cpu: 500m, memory: 768Mi }
+
+frontend:
+  replicas: 2
+  resources:
+    requests: { cpu: 50m,  memory: 32Mi }
+    limits:   { cpu: 200m, memory: 256Mi }
+
+# Horizontal pod autoscaler for the backend
+hpa:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 20
+  targetCPUUtilizationPercentage: 70
+
+# Ingress
+ingress:
+  enabled: true
+  className: nginx
+  host: app.example.com
+  tls:
+    enabled: true
+    secretName: orm-tls
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "12m"
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+
+# Externalised dependencies (use managed services in production)
+database:
+  # Use existing secret with key DATABASE_URL
+  existingSecret: orm-db-secret
+  secretKey:      DATABASE_URL
+
+redis:
+  existingSecret: orm-redis-secret
+  secretKey:      REDIS_URL
+
+# Plain config that is NOT secret
+config:
+  nodeEnv: production
+  logLevel: info
+  morganFormat: combined
+  jwt:
+    algorithm: HS256
+    accessTtl: 15m
+    refreshTtl: 7d
+    issuer:   orm-platform
+    audience: orm-platform-api
+  cookieSecure: true
+  corsOrigins: "https://app.example.com"
+  rateLimit:
+    windowMs: 60000
+    max: 600
+  storage:
+    driver: local
+    localPath: /var/lib/orm/uploads
+    maxBytes: 10485760
+  connectors:
+    mode: mock
+    pollIntervalMs: 60000
+
+# Secrets — use existingSecret with the same keys when integrating with
+# AWS Secrets Manager / Vault. Inline values here are dev/test only.
+secrets:
+  create: false
+  existingSecret: orm-app-secrets
+  values:
+    JWT_SECRET: ""
+    REFRESH_TOKEN_PEPPER: ""
+    SMTP_PASS: ""
+
+migrations:
+  enabled: true     # Run `prisma migrate deploy` as a pre-install/pre-upgrade Helm hook
+
+serviceAccount:
+  create: true
+  name: ""
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser:    1001
+  fsGroup:      1001
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem:   true
+  capabilities: { drop: ["ALL"] }

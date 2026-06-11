@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "orm.fullname" . }}-worker
+  labels:
+    {{- include "orm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels:
+      {{- include "orm.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        {{- include "orm.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+    spec:
+      serviceAccountName: {{ include "orm.serviceAccountName" . }}
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: worker
+          image: {{ include "orm.backendImage" . }}
+          imagePullPolicy: {{ .Values.image.backend.pullPolicy }}
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          command: ["node", "dist/jobs/worker.js"]
+          envFrom:
+            - configMapRef: { name: {{ include "orm.fullname" . }}-config }
+            - secretRef:    { name: {{ if .Values.secrets.create }}{{ include "orm.fullname" . }}-secrets{{ else }}{{ .Values.secrets.existingSecret }}{{ end }} }
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.secretKey }} }
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.redis.existingSecret }},    key: {{ .Values.redis.secretKey }} }
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: 64Mi }

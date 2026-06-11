@@ -1,0 +1,13 @@
+export { UserRepository, type UserWithRoles } from './UserRepository';
+export { RoleRepository, PermissionRepository }  from './RoleRepository';
+export { RefreshTokenRepository }                from './RefreshTokenRepository';
+export { CustomerRepository }                    from './CustomerRepository';
+export { MentionRepository }                     from './MentionRepository';
+export { CaseRepository }                        from './CaseRepository';
+export { ReplyRepository }                       from './ReplyRepository';
+export { TemplateRepository }                    from './TemplateRepository';
+export { SlaRepository }                         from './SlaRepository';
+export { NotificationRepository }                from './NotificationRepository';
+export { AuditRepository, ActivityRepository }   from './AuditRepository';
+export { SettingsRepository }                    from './SettingsRepository';
+export { PlatformRepository }                    from './PlatformRepository';

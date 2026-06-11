@@ -1,0 +1,80 @@
+# =========================================================================
+# Production overlay. Combine with the base file:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# Adds:
+#   - Pinned image tags from your registry (replace IMAGE_REGISTRY + IMAGE_TAG)
+#   - Container log rotation (json-file, 50MB × 5)
+#   - Resource limits (memory) for predictable scheduling
+#   - restart: unless-stopped on every service
+#   - Optional read-only filesystems for stateless containers
+# =========================================================================
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    logging: &log
+      driver: json-file
+      options: { max-size: "50m", max-file: "5" }
+    deploy:
+      resources:
+        limits:    { memory: 2g }
+        reservations: { memory: 512m }
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *log
+    deploy:
+      resources:
+        limits:    { memory: 512m }
+        reservations: { memory: 64m }
+
+  backend:
+    # Replace with pinned image after CI build:
+    #   image: ghcr.io/<org>/orm-backend:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REGISTRY:-ghcr.io/your-org}/orm-backend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *log
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+      - /var/lib/orm/uploads:size=512m  # if not using a real volume in prod
+    deploy:
+      resources:
+        limits:    { memory: 1g }
+        reservations: { memory: 256m }
+      replicas: 1
+
+  worker:
+    image: ${IMAGE_REGISTRY:-ghcr.io/your-org}/orm-backend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *log
+    deploy:
+      resources:
+        limits:    { memory: 768m }
+        reservations: { memory: 128m }
+      replicas: 1
+
+  frontend:
+    image: ${IMAGE_REGISTRY:-ghcr.io/your-org}/orm-frontend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *log
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:size=32m
+      - /var/run:size=8m
+    deploy:
+      resources:
+        limits:    { memory: 256m }
+        reservations: { memory: 32m }
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    logging: *log
+    deploy:
+      resources:
+        limits:    { memory: 256m }
+        reservations: { memory: 32m }

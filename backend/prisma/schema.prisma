@@ -1,0 +1,525 @@
+// =============================================================================
+// ORM Platform — Prisma Schema (MySQL 8.x)
+// Single source of truth for all 21 tables. Charset/collation = utf8mb4.
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// ENUMS
+// =============================================================================
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+  LOCKED
+  PENDING
+}
+
+enum CaseStatus {
+  NEW
+  ASSIGNED
+  IN_PROGRESS
+  WAITING_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum CasePriority {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum Sentiment {
+  POSITIVE
+  NEUTRAL
+  NEGATIVE
+  UNKNOWN
+}
+
+enum ReplyStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  PUBLISHED
+  FAILED
+}
+
+enum AttachmentType {
+  IMAGE
+  VIDEO
+  LINK
+  FILE
+}
+
+enum SlaEventType {
+  FIRST_RESPONSE_BREACH
+  RESOLUTION_BREACH
+  FIRST_RESPONSE_MET
+  RESOLUTION_MET
+}
+
+enum NotificationType {
+  CASE_ASSIGNED
+  CASE_REASSIGNED
+  CASE_ESCALATED
+  REPLY_PENDING_APPROVAL
+  REPLY_APPROVED
+  REPLY_REJECTED
+  REPLY_PUBLISHED
+  REPLY_FAILED
+  SLA_BREACH_WARNING
+  SLA_BREACHED
+  MENTION_KEYWORD_HIT
+  SYSTEM
+}
+
+// =============================================================================
+// IDENTITY & ACCESS
+// =============================================================================
+
+model User {
+  id            BigInt     @id @default(autoincrement())
+  email         String     @unique @db.VarChar(255)
+  passwordHash  String     @map("password_hash") @db.VarChar(255)
+  firstName     String     @map("first_name") @db.VarChar(100)
+  lastName      String     @map("last_name") @db.VarChar(100)
+  avatarUrl     String?    @map("avatar_url") @db.VarChar(500)
+  phone         String?    @db.VarChar(40)
+  status        UserStatus @default(PENDING)
+  lastLoginAt   DateTime?  @map("last_login_at")
+  failedLogins  Int        @default(0) @map("failed_logins")
+  lockedUntil   DateTime?  @map("locked_until")
+  passwordChangedAt DateTime? @map("password_changed_at")
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
+
+  userRoles          UserRole[]
+  refreshTokens      RefreshToken[]
+  assignedCases      Case[]              @relation("CaseAssignee")
+  createdCases       Case[]              @relation("CaseCreator")
+  caseAssignmentsTo  CaseAssignment[]    @relation("AssignmentAssignee")
+  caseAssignmentsBy  CaseAssignment[]    @relation("AssignmentAssigner")
+  caseNotes          CaseNote[]
+  caseReplies        CaseReply[]         @relation("ReplyAuthor")
+  approvedReplies    CaseReply[]         @relation("ReplyApprover")
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  activityLogs       ActivityLog[]
+  rolesAssignedByMe  UserRole[]          @relation("UserRoleAssigner")
+  templatesCreated   ReplyTemplate[]
+  settingsUpdated    SystemSetting[]
+
+  @@index([status])
+  @@index([lastLoginAt])
+  @@map("users")
+}
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(50)
+  description String?  @db.VarChar(255)
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          Int      @id @default(autoincrement())
+  code        String   @unique @db.VarChar(100) // resource:action
+  resource    String   @db.VarChar(50)
+  action      String   @db.VarChar(50)
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  rolePermissions RolePermission[]
+
+  @@index([resource])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       Int      @map("role_id")
+  permissionId Int      @map("permission_id")
+  assignedAt   DateTime @default(now()) @map("assigned_at")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId       BigInt    @map("user_id")
+  roleId       Int       @map("role_id")
+  assignedAt   DateTime  @default(now()) @map("assigned_at")
+  assignedById BigInt?   @map("assigned_by_id")
+
+  user       User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       Role  @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  assignedBy User? @relation("UserRoleAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model RefreshToken {
+  id           BigInt    @id @default(autoincrement())
+  userId       BigInt    @map("user_id")
+  tokenHash    String    @unique @map("token_hash") @db.VarChar(255)
+  familyId     String    @map("family_id") @db.VarChar(64) // rotation lineage
+  expiresAt    DateTime  @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+  replacedById BigInt?   @map("replaced_by_id")
+  userAgent    String?   @map("user_agent") @db.VarChar(500)
+  ipAddress    String?   @map("ip_address") @db.VarChar(64)
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+// =============================================================================
+// SOCIAL DOMAIN
+// =============================================================================
+
+model Platform {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(40) // instagram, facebook, linkedin, twitter, google
+  name      String   @db.VarChar(80)
+  isEnabled Boolean  @default(true) @map("is_enabled")
+  iconUrl   String?  @map("icon_url") @db.VarChar(500)
+  color     String?  @db.VarChar(16) // hex for UI badges
+  config    Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  customers   Customer[]
+  mentions    Mention[]
+  cases       Case[]
+  slaPolicies SlaPolicy[]
+
+  @@map("platforms")
+}
+
+model Customer {
+  id           BigInt   @id @default(autoincrement())
+  platformId   Int      @map("platform_id")
+  externalId   String   @map("external_id") @db.VarChar(255)
+  handle       String?  @db.VarChar(255)
+  displayName  String?  @map("display_name") @db.VarChar(255)
+  avatarUrl    String?  @map("avatar_url") @db.VarChar(500)
+  email        String?  @db.VarChar(255)
+  phone        String?  @db.VarChar(40)
+  language     String?  @db.VarChar(10)
+  country      String?  @db.VarChar(2)
+  metadata     Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  platform Platform  @relation(fields: [platformId], references: [id], onDelete: Restrict)
+  mentions Mention[]
+  cases    Case[]
+
+  @@unique([platformId, externalId], name: "platform_external")
+  @@index([handle])
+  @@index([email])
+  @@map("customers")
+}
+
+model Mention {
+  id              BigInt    @id @default(autoincrement())
+  platformId      Int       @map("platform_id")
+  customerId      BigInt    @map("customer_id")
+  externalId      String    @map("external_id") @db.VarChar(255)
+  content         String    @db.Text
+  sentiment       Sentiment @default(UNKNOWN)
+  sentimentScore  Decimal?  @map("sentiment_score") @db.Decimal(5, 4)
+  language        String?   @db.VarChar(10)
+  sourceUrl       String?   @map("source_url") @db.VarChar(1000)
+  postedAt        DateTime  @map("posted_at")
+  ingestedAt      DateTime  @default(now()) @map("ingested_at")
+  rawPayload      Json?     @map("raw_payload")
+
+  platform    Platform            @relation(fields: [platformId], references: [id], onDelete: Restrict)
+  customer    Customer            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  attachments MentionAttachment[]
+  case        Case?
+
+  @@unique([platformId, externalId], name: "platform_mention")
+  @@index([platformId, postedAt(sort: Desc)])
+  @@index([sentiment, postedAt(sort: Desc)])
+  @@index([customerId, postedAt(sort: Desc)])
+  @@map("mentions")
+}
+
+model MentionAttachment {
+  id        BigInt         @id @default(autoincrement())
+  mentionId BigInt         @map("mention_id")
+  type      AttachmentType
+  url       String         @db.VarChar(1000)
+  mimeType  String?        @map("mime_type") @db.VarChar(100)
+  sizeBytes Int?           @map("size_bytes")
+  width     Int?
+  height    Int?
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  mention Mention @relation(fields: [mentionId], references: [id], onDelete: Cascade)
+
+  @@index([mentionId])
+  @@map("mention_attachments")
+}
+
+// =============================================================================
+// CASE MANAGEMENT
+// =============================================================================
+
+model Case {
+  id                        BigInt       @id @default(autoincrement())
+  caseNumber                String       @unique @map("case_number") @db.VarChar(40)
+  mentionId                 BigInt       @unique @map("mention_id")
+  platformId                Int          @map("platform_id")
+  customerId                BigInt       @map("customer_id")
+  status                    CaseStatus   @default(NEW)
+  priority                  CasePriority @default(MEDIUM)
+  assignedToId              BigInt?      @map("assigned_to_id")
+  slaPolicyId               Int?         @map("sla_policy_id")
+  slaFirstResponseDueAt     DateTime?    @map("sla_first_response_due_at")
+  slaResolutionDueAt        DateTime?    @map("sla_resolution_due_at")
+  firstResponseAt           DateTime?    @map("first_response_at")
+  resolvedAt                DateTime?    @map("resolved_at")
+  closedAt                  DateTime?    @map("closed_at")
+  createdById               BigInt?      @map("created_by_id")
+  createdAt                 DateTime     @default(now()) @map("created_at")
+  updatedAt                 DateTime     @updatedAt @map("updated_at")
+
+  mention      Mention           @relation(fields: [mentionId], references: [id], onDelete: Restrict)
+  platform     Platform          @relation(fields: [platformId], references: [id], onDelete: Restrict)
+  customer     Customer          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  assignedTo   User?             @relation("CaseAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdBy    User?             @relation("CaseCreator",  fields: [createdById],  references: [id], onDelete: SetNull)
+  slaPolicy    SlaPolicy?        @relation(fields: [slaPolicyId], references: [id], onDelete: SetNull)
+  assignments  CaseAssignment[]
+  notes        CaseNote[]
+  replies      CaseReply[]
+  slaEvents    SlaEvent[]
+
+  @@index([status, priority, slaFirstResponseDueAt])
+  @@index([assignedToId, status])
+  @@index([platformId, createdAt(sort: Desc)])
+  @@index([customerId])
+  @@map("cases")
+}
+
+model CaseAssignment {
+  id            BigInt    @id @default(autoincrement())
+  caseId        BigInt    @map("case_id")
+  assignedToId  BigInt    @map("assigned_to_id")
+  assignedById  BigInt?   @map("assigned_by_id")
+  assignedAt    DateTime  @default(now()) @map("assigned_at")
+  unassignedAt  DateTime? @map("unassigned_at")
+  reason        String?   @db.VarChar(500)
+
+  case        Case  @relation(fields: [caseId],       references: [id], onDelete: Cascade)
+  assignedTo  User  @relation("AssignmentAssignee", fields: [assignedToId], references: [id], onDelete: Restrict)
+  assignedBy  User? @relation("AssignmentAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([caseId, unassignedAt])
+  @@index([assignedToId])
+  @@map("case_assignments")
+}
+
+model CaseNote {
+  id         BigInt   @id @default(autoincrement())
+  caseId     BigInt   @map("case_id")
+  authorId   BigInt   @map("author_id")
+  body       String   @db.Text
+  isInternal Boolean  @default(true) @map("is_internal")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  case   Case @relation(fields: [caseId],   references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([caseId, createdAt(sort: Desc)])
+  @@index([authorId])
+  @@map("case_notes")
+}
+
+model CaseReply {
+  id              BigInt      @id @default(autoincrement())
+  caseId          BigInt      @map("case_id")
+  authorId        BigInt      @map("author_id")
+  approverId      BigInt?     @map("approver_id")
+  templateId      Int?        @map("template_id")
+  body            String      @db.Text
+  status          ReplyStatus @default(DRAFT)
+  externalPostId  String?     @map("external_post_id") @db.VarChar(255)
+  rejectionReason String?     @map("rejection_reason") @db.VarChar(500)
+  publishError    String?     @map("publish_error") @db.VarChar(1000)
+  submittedAt     DateTime?   @map("submitted_at")
+  approvedAt      DateTime?   @map("approved_at")
+  publishedAt     DateTime?   @map("published_at")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  case     Case           @relation(fields: [caseId],     references: [id], onDelete: Cascade)
+  author   User           @relation("ReplyAuthor",   fields: [authorId],   references: [id], onDelete: Restrict)
+  approver User?          @relation("ReplyApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  template ReplyTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([caseId, createdAt(sort: Desc)])
+  @@index([status])
+  @@index([authorId])
+  @@map("case_replies")
+}
+
+model ReplyTemplate {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(120)
+  category    String?  @db.VarChar(80)
+  body        String   @db.Text
+  variables   Json? // [{ name, label, example }]
+  isActive    Boolean  @default(true) @map("is_active")
+  createdById BigInt?  @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  createdBy User?       @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  replies   CaseReply[]
+
+  @@index([category])
+  @@index([isActive])
+  @@map("reply_templates")
+}
+
+// =============================================================================
+// SLA
+// =============================================================================
+
+model SlaPolicy {
+  id                     Int          @id @default(autoincrement())
+  name                   String       @unique @db.VarChar(120)
+  platformId             Int?         @map("platform_id")
+  priority               CasePriority
+  firstResponseMinutes   Int          @map("first_response_minutes")
+  resolutionMinutes      Int          @map("resolution_minutes")
+  isActive               Boolean      @default(true) @map("is_active")
+  createdAt              DateTime     @default(now()) @map("created_at")
+  updatedAt              DateTime     @updatedAt @map("updated_at")
+
+  platform Platform? @relation(fields: [platformId], references: [id], onDelete: SetNull)
+  cases    Case[]
+
+  @@unique([platformId, priority], name: "platform_priority")
+  @@index([isActive])
+  @@map("sla_policies")
+}
+
+model SlaEvent {
+  id         BigInt       @id @default(autoincrement())
+  caseId     BigInt       @map("case_id")
+  type       SlaEventType
+  occurredAt DateTime     @default(now()) @map("occurred_at")
+  details    String?      @db.VarChar(500)
+
+  case Case @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, occurredAt])
+  @@index([type, occurredAt])
+  @@map("sla_events")
+}
+
+// =============================================================================
+// NOTIFICATIONS / OBSERVABILITY / SETTINGS
+// =============================================================================
+
+model Notification {
+  id        BigInt           @id @default(autoincrement())
+  userId    BigInt           @map("user_id")
+  type      NotificationType
+  title     String           @db.VarChar(255)
+  body      String?          @db.Text
+  data      Json?
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt(sort: Desc)])
+  @@index([type])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  userId     BigInt?  @map("user_id")
+  action     String   @db.VarChar(100)
+  entityType String   @map("entity_type") @db.VarChar(80)
+  entityId   BigInt?  @map("entity_id")
+  beforeData Json?    @map("before_data")
+  afterData  Json?    @map("after_data")
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  userAgent  String?  @map("user_agent") @db.VarChar(500)
+  requestId  String?  @map("request_id") @db.VarChar(64)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([action, createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
+
+model ActivityLog {
+  id        BigInt   @id @default(autoincrement())
+  userId    BigInt?  @map("user_id")
+  event     String   @db.VarChar(80)
+  success   Boolean  @default(true)
+  ipAddress String?  @map("ip_address") @db.VarChar(64)
+  userAgent String?  @map("user_agent") @db.VarChar(500)
+  details   Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([event, createdAt(sort: Desc)])
+  @@map("activity_logs")
+}
+
+model SystemSetting {
+  id          Int      @id @default(autoincrement())
+  key         String   @unique @db.VarChar(120)
+  value       Json
+  description String?  @db.VarChar(500)
+  updatedById BigInt?  @map("updated_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  updatedBy User? @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("system_settings")
+}

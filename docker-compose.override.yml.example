@@ -1,0 +1,59 @@
+# =========================================================================
+# Dev convenience overlay. Copy to docker-compose.override.yml; it is loaded
+# automatically by `docker compose up`. Git-ignored.
+#
+# Mounts source for hot-reload, replaces production CMD with tsx watch,
+# exposes additional ports for direct DB / Redis access.
+# =========================================================================
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: builder   # use the builder stage so tsx + devDeps are present
+    command: ["npx", "tsx", "watch", "src/server.ts"]
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: debug
+      MORGAN_FORMAT: dev
+      COOKIE_SECURE: "false"
+    volumes:
+      - ./backend/src:/app/src
+      - ./backend/prisma:/app/prisma
+      - ./backend/tsconfig.json:/app/tsconfig.json
+    ports:
+      - "4000:4000"
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: builder
+    command: ["npx", "tsx", "watch", "src/jobs/worker.ts"]
+    volumes:
+      - ./backend/src:/app/src
+      - ./backend/prisma:/app/prisma
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: builder
+    command: ["npx", "vite", "--host", "0.0.0.0"]
+    environment:
+      VITE_API_BASE_URL: http://localhost:8080/api
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
+      - ./frontend/public:/app/public
+    ports:
+      - "5173:5173"
+
+  mysql:
+    ports:
+      - "3306:3306"
+
+  redis:
+    ports:
+      - "6379:6379"

@@ -1,0 +1,14 @@
+apiVersion: v2
+name: orm-platform
+description: Enterprise Online Reputation Management Platform
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords: [orm, reputation, social, customer-support]
+home: https://example.com
+maintainers:
+  - name: Platform Team
+    email: platform@example.com
+
+# MySQL and Redis are intentionally NOT bundled — production should use the
+# cloud provider's managed offerings. Wire connection strings via values.yaml.
